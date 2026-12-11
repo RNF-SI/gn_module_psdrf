@@ -107,13 +107,6 @@ export class PsdrfDataService {
     );
   }
 
-  getUtilisateurAndGroupsList(){
-    return this._http.get<any>(
-      `${this.config.API_ENDPOINT}/users/roles`
-
-      );
-  }
-
   getUtilisateurList(){
     return this._http.get<any>(
       `${this.config.API_ENDPOINT}/${ModuleConfig.MODULE_URL}/users`

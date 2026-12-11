@@ -6,6 +6,7 @@ from pathlib import Path
 import pandas as pd
 from flask import current_app
 from geonature.utils.env import DB
+from sqlalchemy import text
 
 from .models import TCycles, TDispositifs
 # Déclenche le bootstrap (sys.path vers le sous-module PermPSDRF4py).
@@ -71,12 +72,12 @@ def add_or_update_code_ecologie(row):
 
         # Check if the record already exists
         existing_record = DB.session.execute(
-            """
+            text("""
             SELECT id_nomenclature 
             FROM ref_nomenclatures.t_nomenclatures 
             WHERE id_type = ref_nomenclatures.get_id_nomenclature_type('PSDRF_ECOLOGIE')
               AND cd_nomenclature = CAST(:code AS VARCHAR)
-            """,
+            """),
             {'code': str(row['Code'])}  # Ensure code is treated as a string
         ).fetchone()
 
@@ -93,7 +94,7 @@ def add_or_update_code_ecologie(row):
                 'mnemonique': mnemonique,
                 'label_default': f"{row['Code']} - {row['Descriptif']}",
                 'label_fr': f"{row['Code']} - {row['Descriptif']}",
-                'id': existing_record['id_nomenclature']
+                'id': existing_record.id_nomenclature
             }
         else:
             # Insert new record
@@ -121,7 +122,7 @@ def add_or_update_code_ecologie(row):
                 'label_fr': f"{row['Code']} - {row['Descriptif']}"
             }
 
-        DB.session.execute(sql, params)
+        DB.session.execute(text(sql), params)
         DB.session.commit()
     except Exception as e:
         logging.critical(f"Error in add_or_update_code_ecologie: {e}")

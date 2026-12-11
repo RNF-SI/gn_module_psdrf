@@ -901,12 +901,12 @@ def get_essences():
 @blueprint.route('/bib_nomenclatures_types', methods=['GET'])
 def get_PSDRF_bib_nomenclatures():
     try:
-        bib_nomenclatures_types = DB.session.execute("""
+        bib_nomenclatures_types = DB.session.execute(text("""
             SELECT *
             FROM ref_nomenclatures.bib_nomenclatures_types
             WHERE source = 'PSDRF';
             """
-        ).fetchall()
+        )).fetchall()
         return bib_nomenclatures_types
     except Exception:
         raise
@@ -914,12 +914,12 @@ def get_PSDRF_bib_nomenclatures():
 @blueprint.route('/t_nomenclatures', methods=['GET'])
 def get_PSDRF_t_nomenclatures():
     try:
-        t_nomenclatures = DB.session.execute("""
+        t_nomenclatures = DB.session.execute(text("""
             SELECT *
             FROM ref_nomenclatures.t_nomenclatures
             WHERE source = 'PSDRF';
             """
-        ).fetchall()
+        )).fetchall()
         return t_nomenclatures
     except Exception:
         raise

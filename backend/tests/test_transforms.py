@@ -16,6 +16,7 @@ from gn_module_psdrf.psdrf_py.transforms import (
     apply_bool_cols,
     bool_to_tf,
     convert_stades,
+    empty_numeric_to_float,
     empty_to_none,
     map_radar,
     normalize_placettes,
@@ -49,8 +50,10 @@ def test_convert_stades_gere_nan():
 
     df = pd.DataFrame({"StadeD": [2.0, np.nan, 3.0], "StadeE": [np.nan, 1.0, np.nan]})
     out = convert_stades(df, lookup, lookup)
-    assert out["StadeD"].tolist() == ["code2", None, "code3"]
-    assert out["StadeE"].tolist() == [None, "code1", None]
+    # Valeur manquante (None en pandas 2, NaN du dtype str en pandas 3), jamais 'nan'.
+    norm = lambda s: [None if pd.isna(v) else v for v in s]  # noqa: E731
+    assert norm(out["StadeD"]) == ["code2", None, "code3"]
+    assert norm(out["StadeE"]) == [None, "code1", None]
     # le lookup ne reçoit jamais de NaN, et reçoit des int (pas 2.0)
     assert all(isinstance(c, int) for c in calls)
 
@@ -76,3 +79,15 @@ def test_map_radar():
     assert map_radar("none") == (False, None)
     assert map_radar("false") == (False, None)
     assert map_radar("Strate") == (True, ["Strate"])
+
+
+def test_empty_numeric_to_float():
+    # Colonne numérique jamais renseignée en BDD : None partout → float64 NaN
+    # (comme read_excel), sinon pandas 3 refuse d'affecter le résultat des calculs.
+    df = pd.DataFrame({"DiamIni": [None, None], "DiamMed": [30, 40], "Essence": [None, None]})
+    out = empty_numeric_to_float(df, ["DiamIni", "DiamMed", "Absente"])
+    assert out["DiamIni"].dtype == np.float64 and out["DiamIni"].isna().all()
+    assert out["DiamMed"].tolist() == [30, 40]  # colonne renseignée : inchangée
+    assert out["Essence"].dtype == object  # colonne non numérique : inchangée
+    vide = empty_numeric_to_float(pd.DataFrame({"Diam": pd.Series([], dtype=object)}), ["Diam"])
+    assert vide["Diam"].dtype == np.float64

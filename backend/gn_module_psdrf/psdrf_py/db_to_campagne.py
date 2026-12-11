@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Optional
 
 import pandas as pd
+import sqlalchemy as sa
 from geonature.utils.env import DB
 
 # Déclenche le bootstrap (sys.path vers le sous-module + backend matplotlib).
@@ -67,6 +68,7 @@ from .etat_cycles import avertissements, etat_cycles  # noqa: E402
 from .transforms import (  # noqa: E402
     apply_bool_cols,
     convert_stades,
+    empty_numeric_to_float,
     empty_to_none,
     normalize_placettes,
 )
@@ -85,6 +87,17 @@ class CampagneRefs:
     avertissements: list[str] = field(default_factory=list)
 
 
+def _frame(query, columns: list[str]) -> pd.DataFrame:
+    """Exécute ``query`` et nomme ses colonnes ; les colonnes numériques en base
+    restées entièrement vides passent en float64 (cf. ``empty_numeric_to_float``)."""
+    df = pd.DataFrame(query.all(), columns=columns)
+    numeric = [
+        col for col, desc in zip(columns, query.column_descriptions)
+        if isinstance(desc["type"], (sa.Integer, sa.Numeric))
+    ]
+    return empty_numeric_to_float(df, numeric)
+
+
 def _build_donnees_brutes(disp_id: int) -> dict:
     """Construit le dict des tables d'inventaire (équivalent psdrfDonneesBrutes)."""
     session = DB.session
@@ -98,7 +111,7 @@ def _build_donnees_brutes(disp_id: int) -> dict:
         return get_cd_nomenclature_from_id_type_and_id_nomenclature(id_type_ecorce, v)
 
     # --- Arbres ---
-    arbres_rows = (
+    arbres_query = (
         session.query(
             TPlacettes.id_dispositif, TPlacettes.id_placette_orig,
             TArbres.id_arbre_orig, TArbres.code_essence, TArbres.azimut,
@@ -116,9 +129,8 @@ def _build_donnees_brutes(disp_id: int) -> dict:
         .join(TArbres, TArbres.id_placette == TPlacettes.id_placette)
         .join(TArbresMesures)
         .join(TCycles, TCycles.id_cycle == TArbresMesures.id_cycle)
-        .all()
     )
-    arbres = pd.DataFrame(arbres_rows, columns=[
+    arbres = _frame(arbres_query, [
         "NumDisp", "NumPlac", "NumArbre", "Essence", "Azimut", "Dist", "Taillis",
         "Diam1", "Diam2", "Type", "Haut", "StadeD", "StadeE", "Coupe", "Limite",
         "CodeEcolo", "Ref_CodeEcolo", "CodeSanit", "HautV", "RatioHaut",
@@ -130,7 +142,7 @@ def _build_donnees_brutes(disp_id: int) -> dict:
         arbres["Type"] = arbres["Type"].map(empty_to_none)
 
     # --- BMSsup30 ---
-    bms_rows = (
+    bms_query = (
         session.query(
             TPlacettes.id_dispositif, TPlacettes.id_placette_orig,
             TBmSup30.id_bm_sup_30_orig, TBmSup30.id_arbre, TCycles.num_cycle,
@@ -147,9 +159,8 @@ def _build_donnees_brutes(disp_id: int) -> dict:
         .join(TBmSup30, TBmSup30.id_placette == TPlacettes.id_placette)
         .join(TBmSup30Mesures)
         .join(TCycles, TCycles.id_cycle == TBmSup30Mesures.id_cycle)
-        .all()
     )
-    bms = pd.DataFrame(bms_rows, columns=[
+    bms = _frame(bms_query, [
         "NumDisp", "NumPlac", "Id", "NumArbre", "Cycle", "Essence", "Azimut",
         "Dist", "DiamIni", "DiamMed", "DiamFin", "Longueur", "Contact", "Chablis",
         "StadeD", "StadeE", "Observation", "Diam130", "AzimutS", "DistS",
@@ -159,7 +170,7 @@ def _build_donnees_brutes(disp_id: int) -> dict:
     bms = apply_bool_cols(bms, "BMSsup30")
 
     # --- Placettes ---
-    placettes_rows = (
+    placettes_query = (
         session.query(
             TPlacettes.id_dispositif, TPlacettes.id_placette_orig, TPlacettes.strate,
             TPlacettes.poids_placette, TPlacettes.pente, TPlacettes.correction_pente,
@@ -175,9 +186,8 @@ def _build_donnees_brutes(disp_id: int) -> dict:
         .filter(TPlacettes.id_dispositif == disp_id)
         .join(CorCyclesPlacettes, CorCyclesPlacettes.id_placette == TPlacettes.id_placette)
         .join(TCycles, TCycles.id_cycle == CorCyclesPlacettes.id_cycle)
-        .all()
     )
-    placettes = pd.DataFrame(placettes_rows, columns=[
+    placettes = _frame(placettes_query, [
         "NumDisp", "NumPlac", "Strate", "PoidsPlacette", "Pente", "CorrectionPente",
         "Exposition", "Habitat", "PrecisionGPS", "Station", "Typologie", "Groupe",
         "Groupe1", "Groupe2", "Ref_Habitat", "Precision_Habitat", "Ref_Station",
@@ -188,7 +198,7 @@ def _build_donnees_brutes(disp_id: int) -> dict:
     placettes = normalize_placettes(placettes)
 
     # --- Régénérations ---
-    reges_rows = (
+    reges_query = (
         session.query(
             TPlacettes.id_dispositif, TPlacettes.id_placette_orig,
             TRegenerations.sous_placette, TCycles.num_cycle, TRegenerations.code_essence,
@@ -200,16 +210,15 @@ def _build_donnees_brutes(disp_id: int) -> dict:
         .join(CorCyclesPlacettes, CorCyclesPlacettes.id_placette == TPlacettes.id_placette)
         .join(TCycles, TCycles.id_cycle == CorCyclesPlacettes.id_cycle)
         .join(TRegenerations, TRegenerations.id_cycle_placette == CorCyclesPlacettes.id_cycle_placette)
-        .all()
     )
-    reges = pd.DataFrame(reges_rows, columns=[
+    reges = _frame(reges_query, [
         "NumDisp", "NumPlac", "SsPlac", "Cycle", "Essence", "Recouv",
         "Class1", "Class2", "Class3", "Taillis", "Abroutis", "Observation",
     ])
     reges = apply_bool_cols(reges, "Reges")
 
     # --- Transects ---
-    transects_rows = (
+    transects_query = (
         session.query(
             TPlacettes.id_dispositif, TPlacettes.id_placette_orig,
             TTransects.id_transect_orig, TCycles.num_cycle, TTransects.ref_transect,
@@ -221,9 +230,8 @@ def _build_donnees_brutes(disp_id: int) -> dict:
         .join(CorCyclesPlacettes, CorCyclesPlacettes.id_placette == TPlacettes.id_placette)
         .join(TCycles, TCycles.id_cycle == CorCyclesPlacettes.id_cycle)
         .join(TTransects, TTransects.id_cycle_placette == CorCyclesPlacettes.id_cycle_placette)
-        .all()
     )
-    transect = pd.DataFrame(transects_rows, columns=[
+    transect = _frame(transects_query, [
         "NumDisp", "NumPlac", "Id", "Cycle", "Transect", "Essence", "Dist",
         "Diam", "Angle", "Contact", "Chablis", "StadeD", "StadeE", "Observation",
     ])
@@ -231,21 +239,20 @@ def _build_donnees_brutes(disp_id: int) -> dict:
     transect = apply_bool_cols(transect, "Transect")
 
     # --- Repères ---
-    reperes_rows = (
+    reperes_query = (
         session.query(
             TPlacettes.id_dispositif, TPlacettes.id_placette_orig, TReperes.azimut,
             TReperes.distance, TReperes.diametre, TReperes.repere, TReperes.observation,
         )
         .filter(TPlacettes.id_dispositif == disp_id)
         .join(TReperes, TReperes.id_placette == TPlacettes.id_placette)
-        .all()
     )
-    reperes = pd.DataFrame(reperes_rows, columns=[
+    reperes = _frame(reperes_query, [
         "NumDisp", "NumPlac", "Azimut", "Dist", "Diam", "Repere", "Observation",
     ])
 
     # --- Cycles (par placette : Annee/Coeff/DiamLim) ---
-    cycles_rows = (
+    cycles_query = (
         session.query(
             TPlacettes.id_dispositif, TPlacettes.id_placette_orig,
             CorCyclesPlacettes.annee, TCycles.num_cycle, CorCyclesPlacettes.coeff,
@@ -254,9 +261,8 @@ def _build_donnees_brutes(disp_id: int) -> dict:
         .filter(TPlacettes.id_dispositif == disp_id)
         .join(CorCyclesPlacettes, CorCyclesPlacettes.id_placette == TPlacettes.id_placette)
         .join(TCycles, TCycles.id_cycle == CorCyclesPlacettes.id_cycle)
-        .all()
     )
-    cycles = pd.DataFrame(cycles_rows, columns=[
+    cycles = _frame(cycles_query, [
         "NumDisp", "NumPlac", "Annee", "Cycle", "Coeff", "DiamLim",
     ])
 

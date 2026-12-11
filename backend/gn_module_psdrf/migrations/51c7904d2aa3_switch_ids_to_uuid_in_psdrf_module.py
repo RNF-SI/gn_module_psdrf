@@ -63,12 +63,12 @@ def upgrade():
     op.add_column('t_arbres_mesures', sa.Column('temp_id_arbre', sa.dialects.postgresql.UUID(as_uuid=True)), schema=schema)
 
     # Step 5: Populate new UUID column in t_arbres_mesures
-    connection.execute("""
+    connection.execute(sa.text("""
     UPDATE {schema}.t_arbres_mesures
     SET temp_id_arbre = t_arbres.new_id_arbre
     FROM {schema}.t_arbres
     WHERE t_arbres_mesures.id_arbre = t_arbres.id_arbre
-    """.format(schema=schema))
+    """.format(schema=schema)))
 
     # Step 6: Drop old foreign key column in t_arbres_mesures
     op.drop_column('t_arbres_mesures', 'id_arbre', schema=schema)
@@ -148,12 +148,12 @@ def upgrade():
     op.add_column('t_bm_sup_30_mesures', sa.Column('temp_id_bm_sup_30', sa.dialects.postgresql.UUID(as_uuid=True)), schema=schema)
 
     # Step 5: Populate new UUID column in t_bm_sup_30_mesures
-    connection.execute("""
+    connection.execute(sa.text("""
     UPDATE {schema}.t_bm_sup_30_mesures
     SET temp_id_bm_sup_30 = t_bm_sup_30.new_id_bm_sup_30
     FROM {schema}.t_bm_sup_30
     WHERE t_bm_sup_30_mesures.id_bm_sup_30 = t_bm_sup_30.id_bm_sup_30
-    """.format(schema=schema))
+    """.format(schema=schema)))
 
     # Step 6: Drop old foreign key column in t_bm_sup_30_mesures
     op.drop_column('t_bm_sup_30_mesures', 'id_bm_sup_30', schema=schema)
@@ -219,18 +219,18 @@ def upgrade():
     op.add_column('t_transects', sa.Column('temp_id_cycle_placette', sa.dialects.postgresql.UUID(as_uuid=True)), schema=schema)
 
     # Step 5: Populate new UUID column in t_regenerations and t_transects
-    connection.execute("""
+    connection.execute(sa.text("""
     UPDATE {schema}.t_regenerations
     SET temp_id_cycle_placette = cor_cycles_placettes.new_id_cycle_placette
     FROM {schema}.cor_cycles_placettes
     WHERE t_regenerations.id_cycle_placette = cor_cycles_placettes.id_cycle_placette
-    """.format(schema=schema))
-    connection.execute("""
+    """.format(schema=schema)))
+    connection.execute(sa.text("""
     UPDATE {schema}.t_transects
     SET temp_id_cycle_placette = cor_cycles_placettes.new_id_cycle_placette
     FROM {schema}.cor_cycles_placettes
     WHERE t_transects.id_cycle_placette = cor_cycles_placettes.id_cycle_placette
-    """.format(schema=schema))
+    """.format(schema=schema)))
 
     # Step 6: Drop old foreign key column in t_regenerations and t_transects
     op.drop_column('t_regenerations', 'id_cycle_placette', schema=schema)
@@ -301,8 +301,8 @@ def downgrade():
 
     # Create an engine (or use an existing one)
     bind = op.get_bind()
-    metadata = sa.MetaData(bind=bind)
-    t_reperes = sa.Table('t_reperes', metadata, autoload=True, autoload_with=bind, schema=schema)
+    metadata = sa.MetaData()
+    t_reperes = sa.Table('t_reperes', metadata, autoload_with=bind, schema=schema)
 
     # Check if the primary key constraint 'pk_t_reperes' exists and drop it if it does
     insp = sa.inspect(bind)
@@ -311,10 +311,10 @@ def downgrade():
         op.drop_constraint('pk_t_reperes', 't_reperes', type_='primary', schema=schema)
 
     # Create a CTE that assigns row numbers to each row in t_reperes
-    row_number_cte = sa.select([
+    row_number_cte = sa.select(
         t_reperes.c.new_id_repere,
         sa.func.row_number().over(order_by=t_reperes.c.new_id_repere).label('rn')
-    ]).cte('row_number_cte')
+    ).cte('row_number_cte')
 
     # Update t_reperes by joining it with the CTE on new_id_repere
     update_stmt = t_reperes.update().values(
@@ -353,7 +353,7 @@ def downgrade():
     # Now, reverse operations for t_arbres
     # Get database connection and metadata
     connection = op.get_bind()
-    metadata = sa.MetaData(bind=connection)
+    metadata = sa.MetaData()
 
     # Step 8: Rename the UUID primary key column back to a temporary name
     op.alter_column('t_arbres', 'id_arbre', new_column_name='new_id_arbre', schema=schema)
@@ -362,7 +362,7 @@ def downgrade():
     op.add_column('t_arbres', sa.Column('id_arbre', sa.Integer, primary_key=True, autoincrement=True, nullable=True), schema=schema)
 
     # Load t_arbres table
-    t_arbres = sa.Table('t_arbres', metadata, autoload=True, autoload_with=connection, schema=schema)
+    t_arbres = sa.Table('t_arbres', metadata, autoload_with=connection, schema=schema)
 
     # Check if the primary key constraint 'pk_t_arbres' exists and drop it if it does
     insp = sa.inspect(bind)
@@ -371,10 +371,10 @@ def downgrade():
         op.drop_constraint('pk_t_arbres', 't_arbres', type_='primary', schema=schema)
 
     # Create a CTE for row numbers
-    row_number_cte = sa.select([
+    row_number_cte = sa.select(
         t_arbres.c.new_id_arbre,
         sa.func.row_number().over(order_by=t_arbres.c.new_id_arbre).label('rn')
-    ]).cte('row_number_cte')
+    ).cte('row_number_cte')
 
     # Update statement
     update_stmt = t_arbres.update().values(
@@ -392,12 +392,12 @@ def downgrade():
 
 
     # Step 4: Repopulate the integer foreign key column in t_arbres_mesures
-    t_arbres_mesures = sa.Table('t_arbres_mesures', metadata, autoload=True, autoload_with=connection, schema=schema)
+    t_arbres_mesures = sa.Table('t_arbres_mesures', metadata, autoload_with=connection, schema=schema)
 
     # Update the foreign key in t_arbres_mesures
     connection.execute(
         t_arbres_mesures.update().values(
-            id_arbre=sa.select([t_arbres.c.id_arbre]).where(t_arbres.c.new_id_arbre == t_arbres_mesures.c.temp_id_arbre)
+            id_arbre=sa.select(t_arbres.c.id_arbre).where(t_arbres.c.new_id_arbre == t_arbres_mesures.c.temp_id_arbre).scalar_subquery()
         )
     )
 
@@ -437,8 +437,8 @@ def downgrade():
 
     # Create an engine (or use an existing one)
     bind = op.get_bind()
-    metadata = sa.MetaData(bind=bind)
-    t_arbres_mesures = sa.Table('t_arbres_mesures', metadata, autoload=True, autoload_with=bind, schema=schema)
+    metadata = sa.MetaData()
+    t_arbres_mesures = sa.Table('t_arbres_mesures', metadata, autoload_with=bind, schema=schema)
 
     # Check if the primary key constraint exists and drop it
     insp = sa.inspect(bind)
@@ -448,10 +448,10 @@ def downgrade():
 
 
     # Create a CTE for row numbers
-    row_number_cte = sa.select([
+    row_number_cte = sa.select(
         t_arbres_mesures.c.new_id_arbre_mesure,
         sa.func.row_number().over(order_by=t_arbres_mesures.c.new_id_arbre_mesure).label('rn')
-    ]).cte('row_number_cte')
+    ).cte('row_number_cte')
 
     # Update statement
     update_stmt = t_arbres_mesures.update().values(
@@ -487,7 +487,7 @@ def downgrade():
     # Now, reverse operations for t_bm_sup_30
     # Get database connection and metadata
     connection = op.get_bind()
-    metadata = sa.MetaData(bind=connection)
+    metadata = sa.MetaData()
 
     # Step 8: Rename the UUID primary key column back to a temporary name
     op.alter_column('t_bm_sup_30', 'id_bm_sup_30', new_column_name='new_id_bm_sup_30', schema=schema)
@@ -496,7 +496,7 @@ def downgrade():
     op.add_column('t_bm_sup_30', sa.Column('id_bm_sup_30', sa.Integer, primary_key=True, autoincrement=True, nullable=True), schema=schema)
 
     # Load t_bm_sup_30 table
-    t_bm_sup_30 = sa.Table('t_bm_sup_30', metadata, autoload=True, autoload_with=connection, schema=schema)
+    t_bm_sup_30 = sa.Table('t_bm_sup_30', metadata, autoload_with=connection, schema=schema)
 
     # Check if the primary key constraint 'pk_t_bm_sup_30' exists and drop it if it does
     insp = sa.inspect(connection)
@@ -505,10 +505,10 @@ def downgrade():
         op.drop_constraint('pk_t_bm_sup_30', 't_bm_sup_30', type_='primary', schema=schema)
 
     # Create a CTE for row numbers
-    row_number_cte = sa.select([
+    row_number_cte = sa.select(
         t_bm_sup_30.c.new_id_bm_sup_30,
         sa.func.row_number().over(order_by=t_bm_sup_30.c.new_id_bm_sup_30).label('rn')
-    ]).cte('row_number_cte')
+    ).cte('row_number_cte')
 
     # Update statement
     update_stmt = t_bm_sup_30.update().values(
@@ -525,12 +525,12 @@ def downgrade():
     op.create_primary_key('pk_t_bm_sup_30', 't_bm_sup_30', ['id_bm_sup_30'], schema=schema)
 
     # Step 4: Repopulate the integer foreign key column in t_bm_sup_30_mesures
-    t_bm_sup_30_mesures = sa.Table('t_bm_sup_30_mesures', metadata, autoload=True, autoload_with=connection, schema=schema)
+    t_bm_sup_30_mesures = sa.Table('t_bm_sup_30_mesures', metadata, autoload_with=connection, schema=schema)
 
     # Update the foreign key in t_bm_sup_30_mesures
     connection.execute(
         t_bm_sup_30_mesures.update().values(
-            id_bm_sup_30=sa.select([t_bm_sup_30.c.id_bm_sup_30]).where(t_bm_sup_30.c.new_id_bm_sup_30 == t_bm_sup_30_mesures.c.temp_id_bm_sup_30)
+            id_bm_sup_30=sa.select(t_bm_sup_30.c.id_bm_sup_30).where(t_bm_sup_30.c.new_id_bm_sup_30 == t_bm_sup_30_mesures.c.temp_id_bm_sup_30).scalar_subquery()
         )
     )
 
@@ -557,8 +557,8 @@ def downgrade():
 
     # Create an engine (or use an existing one)
     bind = op.get_bind()
-    metadata = sa.MetaData(bind=bind)
-    t_bm_sup_30_mesures = sa.Table('t_bm_sup_30_mesures', metadata, autoload=True, autoload_with=bind, schema=schema)
+    metadata = sa.MetaData()
+    t_bm_sup_30_mesures = sa.Table('t_bm_sup_30_mesures', metadata, autoload_with=bind, schema=schema)
 
     # Check if the primary key constraint 'pk_t_bm_sup_30_mesures' exists and drop it if it does
     insp = sa.inspect(bind)
@@ -567,10 +567,10 @@ def downgrade():
         op.drop_constraint('pk_t_bm_sup_30_mesures', 't_bm_sup_30_mesures', type_='primary', schema=schema)
 
     # Create a CTE that assigns row numbers to each row in t_bm_sup_30_mesures
-    row_number_cte = sa.select([
+    row_number_cte = sa.select(
         t_bm_sup_30_mesures.c.new_id_bm_sup_30_mesure,
         sa.func.row_number().over(order_by=t_bm_sup_30_mesures.c.new_id_bm_sup_30_mesure).label('rn')
-    ]).cte('row_number_cte')
+    ).cte('row_number_cte')
 
     # Update t_bm_sup_30_mesures by joining it with the CTE on new_id_bm_sup_30_mesure
     update_stmt = t_bm_sup_30_mesures.update().values(
@@ -614,10 +614,10 @@ def downgrade():
 
     # Get database connection and metadata
     connection = op.get_bind()
-    metadata = sa.MetaData(bind=connection)
+    metadata = sa.MetaData()
 
     # Load cor_cycles_placettes table
-    cor_cycles_placettes = sa.Table('cor_cycles_placettes', metadata, autoload=True, autoload_with=connection, schema=schema)
+    cor_cycles_placettes = sa.Table('cor_cycles_placettes', metadata, autoload_with=connection, schema=schema)
 
     # Check if the primary key constraint 'pk_cor_cycles_placettes' exists and drop it if it does
     insp = sa.inspect(bind)
@@ -626,10 +626,10 @@ def downgrade():
         op.drop_constraint('pk_cor_cycles_placettes', 'cor_cycles_placettes', type_='primary', schema=schema)
 
     # Create a CTE for row numbers
-    row_number_cte = sa.select([
+    row_number_cte = sa.select(
         cor_cycles_placettes.c.new_id_cycle_placette,
         sa.func.row_number().over(order_by=cor_cycles_placettes.c.new_id_cycle_placette).label('rn')
-    ]).cte('row_number_cte')
+    ).cte('row_number_cte')
 
     # Update statement
     update_stmt = cor_cycles_placettes.update().values(
@@ -646,18 +646,18 @@ def downgrade():
     op.create_primary_key('pk_cor_cycles_placettes', 'cor_cycles_placettes', ['id_cycle_placette'], schema=schema)
 
     # Step 4: Repopulate the integer foreign key column in t_regenerations and t_transects
-    t_regenerations = sa.Table('t_regenerations', metadata, autoload=True, autoload_with=connection, schema=schema)
-    t_transects = sa.Table('t_transects', metadata, autoload=True, autoload_with=connection, schema=schema)
+    t_regenerations = sa.Table('t_regenerations', metadata, autoload_with=connection, schema=schema)
+    t_transects = sa.Table('t_transects', metadata, autoload_with=connection, schema=schema)
 
     # Update the foreign key in t_regenerations and t_transects
     connection.execute(
         t_regenerations.update().values(
-            id_cycle_placette=sa.select([cor_cycles_placettes.c.id_cycle_placette]).where(cor_cycles_placettes.c.new_id_cycle_placette == t_regenerations.c.temp_id_cycle_placette)
+            id_cycle_placette=sa.select(cor_cycles_placettes.c.id_cycle_placette).where(cor_cycles_placettes.c.new_id_cycle_placette == t_regenerations.c.temp_id_cycle_placette).scalar_subquery()
         )
     )
     connection.execute(
         t_transects.update().values(
-            id_cycle_placette=sa.select([cor_cycles_placettes.c.id_cycle_placette]).where(cor_cycles_placettes.c.new_id_cycle_placette == t_transects.c.temp_id_cycle_placette)
+            id_cycle_placette=sa.select(cor_cycles_placettes.c.id_cycle_placette).where(cor_cycles_placettes.c.new_id_cycle_placette == t_transects.c.temp_id_cycle_placette).scalar_subquery()
         )
     )
 
@@ -685,8 +685,8 @@ def downgrade():
 
     # Create an engine (or use an existing one)
     bind = op.get_bind()
-    metadata = sa.MetaData(bind=bind)
-    t_regenerations = sa.Table('t_regenerations', metadata, autoload=True, autoload_with=bind, schema=schema)
+    metadata = sa.MetaData()
+    t_regenerations = sa.Table('t_regenerations', metadata, autoload_with=bind, schema=schema)
 
     # Check if the primary key constraint 'pk_t_regenerations' exists and drop it if it does
     insp = sa.inspect(bind)
@@ -695,10 +695,10 @@ def downgrade():
         op.drop_constraint('pk_t_regenerations', 't_regenerations', type_='primary', schema=schema)
 
     # Create a CTE that assigns row numbers to each row in t_regenerations
-    row_number_cte = sa.select([
+    row_number_cte = sa.select(
         t_regenerations.c.new_id_regeneration,
         sa.func.row_number().over(order_by=t_regenerations.c.new_id_regeneration).label('rn')
-    ]).cte('row_number_cte')
+    ).cte('row_number_cte')
 
     # Update t_regenerations by joining it with the CTE on new_id_regeneration
     update_stmt = t_regenerations.update().values(
@@ -726,8 +726,8 @@ def downgrade():
 
     # Create an engine (or use an existing one)
     bind = op.get_bind()
-    metadata = sa.MetaData(bind=bind)
-    t_transects = sa.Table('t_transects', metadata, autoload=True, autoload_with=bind, schema=schema)
+    metadata = sa.MetaData()
+    t_transects = sa.Table('t_transects', metadata, autoload_with=bind, schema=schema)
 
     # Check if the primary key constraint 'pk_t_transects' exists and drop it if it does
     insp = sa.inspect(bind)
@@ -736,10 +736,10 @@ def downgrade():
         op.drop_constraint('pk_t_transects', 't_transects', type_='primary', schema=schema)
 
     # Create a CTE that assigns row numbers to each row in t_transects
-    row_number_cte = sa.select([
+    row_number_cte = sa.select(
         t_transects.c.new_id_transect,
         sa.func.row_number().over(order_by=t_transects.c.new_id_transect).label('rn')
-    ]).cte('row_number_cte')
+    ).cte('row_number_cte')
 
     # Update t_transects by joining it with the CTE on new_id_transect
     update_stmt = t_transects.update().values(

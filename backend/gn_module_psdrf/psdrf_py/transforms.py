@@ -40,6 +40,21 @@ GROUP_CANDIDATE_COLS = ["Strate", "Habitat", "Groupe", "Groupe1", "Groupe2", "Ge
 _RADAR_OFF = {"none", "false", "non", "no", "0"}
 
 
+def empty_numeric_to_float(df: pd.DataFrame, numeric_cols) -> pd.DataFrame:
+    """Colonnes numériques ENTIÈREMENT vides (ou table vide) → float64 NaN.
+
+    Depuis la BDD, une colonne numérique sans aucune valeur revient en dtype
+    object (que des None), alors que ``read_excel`` (chemin Excel du pipeline)
+    produit du float64. pandas 2 masquait l'écart (``fillna`` re-typait l'object) ;
+    pandas 3 (GeoNature 2.18) non : les calculs plantent, p. ex. le volume des
+    BMS sup. 30 quand DiamIni/DiamFin ne sont jamais renseignés.
+    """
+    for col in numeric_cols:
+        if col in df.columns and df[col].isna().all():
+            df[col] = df[col].astype("float64")
+    return df
+
+
 def bool_to_tf(value) -> str:
     """True → 't', tout le reste (False/None/NaN) → 'f' (parité booleanToChar R)."""
     return "t" if value is True else "f"
